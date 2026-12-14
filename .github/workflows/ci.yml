@@ -1,0 +1,33 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  test-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - run: pytest
+      - run: docker build -t sample-app:${{ github.sha }} .
+      - name: Notify DevOps platform
+        if: always()
+        env:
+          PLATFORM_URL: ${{ secrets.DEVOPS_PLATFORM_URL }}
+          WEBHOOK_SECRET: ${{ secrets.DEVOPS_WEBHOOK_SECRET }}
+          RESULT: ${{ job.status }}
+        run: |
+          [ -z "$PLATFORM_URL" ] && exit 0
+          STATUS=success
+          [ "$RESULT" = "success" ] || STATUS=failed
+          curl -fsS -X POST "$PLATFORM_URL/api/v1/events/pipeline" \
+            -H "Content-Type: application/json" -H "X-Webhook-Secret: $WEBHOOK_SECRET" \
+            -d "{\"pipeline_id\":\"$GITHUB_RUN_ID\",\"repository\":\"$GITHUB_REPOSITORY\",\"status\":\"$STATUS\",\"stage\":\"ci\",\"logs\":\"See workflow run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\",\"provider\":\"github\",\"run_id\":\"$GITHUB_RUN_ID\"}" || true
