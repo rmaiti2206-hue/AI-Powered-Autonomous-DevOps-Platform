@@ -1,23 +1,54 @@
+
 name: CI
+
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+
 permissions:
   contents: read
-  actions: write
+
 jobs:
   test-build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -r requirements.txt
-      - run: pytest
-      - run: docker build -t sample-app:${{ github.sha }} .
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run tests
+        run: pytest
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and Push Docker Image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            rmaiti2206/ai-autonomous-devops-platform:latest
+            rmaiti2206/ai-autonomous-devops-platform:${{ github.sha }}
+
       - name: Notify DevOps platform
         if: always()
         env:
@@ -29,5 +60,6 @@ jobs:
           STATUS=success
           [ "$RESULT" = "success" ] || STATUS=failed
           curl -fsS -X POST "$PLATFORM_URL/api/v1/events/pipeline" \
-            -H "Content-Type: application/json" -H "X-Webhook-Secret: $WEBHOOK_SECRET" \
+            -H "Content-Type: application/json" \
+            -H "X-Webhook-Secret: $WEBHOOK_SECRET" \
             -d "{\"pipeline_id\":\"$GITHUB_RUN_ID\",\"repository\":\"$GITHUB_REPOSITORY\",\"status\":\"$STATUS\",\"stage\":\"ci\",\"logs\":\"See workflow run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\",\"provider\":\"github\",\"run_id\":\"$GITHUB_RUN_ID\"}" || true
